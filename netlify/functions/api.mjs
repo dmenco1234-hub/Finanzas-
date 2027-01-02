@@ -33,7 +33,7 @@ export default async (req, ctx) => {
   const act = b.action, cm = mesActual();
 
   // ----- administración (solo con tu ADMIN_KEY) -----
-  if (["admin-list", "admin-create", "admin-update", "admin-bulk"].includes(act)) {
+  if (["admin-list", "admin-create", "admin-update", "admin-edit", "admin-delete", "admin-bulk"].includes(act)) {
     if (!adminOk(b.key)) { await fallo(); return J({ error: "clave" }, 401); }
     if (act === "admin-create") {
       let code = "";
@@ -48,6 +48,27 @@ export default async (req, ctx) => {
     if (act === "admin-update") {
       const c = limpiar(b.code), u = await users.get(c, { type: "json" });
       if (u) { u.validMonth = b.enable ? cm : "0000-00"; await users.setJSON(c, u); }
+      return J({ ok: true });
+    }
+    if (act === "admin-edit") {
+      const c = limpiar(b.code), u = await users.get(c, { type: "json" });
+      if (!u) return J({ error: "nada" }, 404);
+      const n = b.newCode === undefined ? c : limpiar(b.newCode);
+      if (n.length !== 5) return J({ error: "formato" }, 400);
+      if (n !== c && (await users.get(n))) return J({ error: "existe" }, 409);
+      u.label = String(b.label ?? u.label ?? "").slice(0, 40);
+      await users.setJSON(n, u);
+      if (n !== c) {
+        const d = await datos.get(c, { type: "json" });
+        if (d) { await datos.setJSON(n, d); await datos.delete(c); }
+        await users.delete(c);
+      }
+      return J({ ok: true });
+    }
+    if (act === "admin-delete") {
+      const c = limpiar(b.code);
+      await users.delete(c);
+      await datos.delete(c);
       return J({ ok: true });
     }
     const { blobs } = await users.list();
