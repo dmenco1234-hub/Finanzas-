@@ -14,6 +14,11 @@ button.g{background:transparent;color:var(--t);border:1.5px solid var(--l);paddi
 .u{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--l)}.u:first-of-type{border-top:0}
 .uc{font:700 20px ui-monospace,monospace;letter-spacing:.1em}
 .m{color:var(--m);font-size:13px}.ok{color:var(--ok)}.bad{color:var(--d)}.e{color:var(--d);font-size:14px;margin:0 0 8px}[hidden]{display:none!important}
+.acts{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+dialog{border:0;border-radius:20px;padding:20px;max-width:420px;width:calc(100% - 32px);background:var(--s);color:var(--t)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+button.danger{background:transparent;color:var(--d);border:1.5px solid var(--l);width:100%;margin-top:12px}
+label{display:block;font-size:14px;color:var(--m)}
 </style></head><body>
 <h1>Códigos de acceso</h1>
 <p class="m" id="sub">Cada código vale hasta el último día del mes. Al empezar el mes siguiente se bloquea solo, hasta que lo habilites.</p>
@@ -24,10 +29,19 @@ button.g{background:transparent;color:var(--t);border:1.5px solid var(--l);paddi
   <div class="c"><h2>Todos</h2><div class="row"><button id="all-on">Habilitar a todos este mes</button><button class="g" id="all-off">Bloquear a todos</button></div></div>
   <div class="c"><h2>Personas con acceso</h2><div id="list"></div></div>
 </div>
+<dialog id="ed">
+  <h2>Editar persona</h2>
+  <label>Nombre<input id="ed-name" maxlength="40" autocomplete="off"></label>
+  <label>Código (5 números)<input id="ed-code" inputmode="numeric" maxlength="5" autocomplete="off"></label>
+  <p class="m">Si cambias el código, la persona tendrá que entrar con el nuevo. Sus datos se conservan.</p>
+  <p id="ed-err" class="e" hidden></p>
+  <div class="row"><button id="ed-save">Guardar cambios</button><button class="g" id="ed-cancel">Cancelar</button></div>
+  <button class="danger" id="ed-del">Eliminar persona</button>
+</dialog>
 <script>
 const $=s=>document.querySelector(s);let key='';
 const mes=m=>{const[y,n]=m.split('-');return new Date(+y,+n-1,1).toLocaleDateString('es',{month:'long',year:'numeric'})};
-async function call(b){const r=await fetch('/api',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...b,key})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status===401?'Clave incorrecta':r.status===429?'Demasiados intentos. Probá en unos minutos.':'No se pudo conectar');return j}
+async function call(b){const r=await fetch('/api',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...b,key})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status===401?'Clave incorrecta':r.status===429?'Demasiados intentos. Probá en unos minutos.':r.status===409?'Ese código ya lo usa otra persona':'No se pudo conectar');return j}
 async function list(){const j=await call({action:'admin-list'}),L=$('#list');L.textContent='';
   if(!j.users.length){L.innerHTML='<p class="m">Todavía no creaste códigos.</p>';return}
   j.users.sort((a,b)=>b.created-a.created).forEach(u=>{const on=u.validMonth>=j.month,d=document.createElement('div');d.className='u';
@@ -36,7 +50,17 @@ async function list(){const j=await call({action:'admin-list'}),L=$('#list');L.t
     const m=document.createElement('div');m.className='m '+(on?'ok':'bad');m.textContent=on?'Habilitado hasta fin de '+mes(j.month):'Bloqueado, falta habilitarlo';
     l.append(c,n,m);
     const b=document.createElement('button');b.className=on?'g':'';b.textContent=on?'Bloquear ahora':'Habilitar este mes';
-    b.onclick=async()=>{await call({action:'admin-update',code:u.code,enable:!on});list()};d.append(l,b);L.append(d)})}
+    b.onclick=async()=>{await call({action:'admin-update',code:u.code,enable:!on});list()};const e=document.createElement('button');e.className='g';e.textContent='Editar';e.onclick=()=>openEd(u);const a=document.createElement('div');a.className='acts';a.append(b,e);d.append(l,a);L.append(d)})}
+let cur=null,arm=false;
+const edErr=m=>{$('#ed-err').textContent=m;$('#ed-err').hidden=false};
+function openEd(u){cur=u;arm=false;$('#ed-name').value=u.label||'';$('#ed-code').value=u.code;$('#ed-err').hidden=true;$('#ed-del').textContent='Eliminar persona';$('#ed').showModal()}
+$('#ed-cancel').onclick=()=>$('#ed').close();
+$('#ed').addEventListener('click',e=>{if(e.target===$('#ed'))$('#ed').close()});
+$('#ed-code').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,5)});
+$('#ed-save').onclick=async()=>{const nc=$('#ed-code').value;if(nc.length!==5)return edErr('El código debe tener 5 números');
+  try{await call({action:'admin-edit',code:cur.code,label:$('#ed-name').value,newCode:nc});$('#ed').close();list()}catch(e){edErr(e.message)}};
+$('#ed-del').onclick=async()=>{const b=$('#ed-del');if(!arm){arm=true;b.textContent='Toca de nuevo para eliminar. Se borran también sus datos';return}
+  try{await call({action:'admin-delete',code:cur.code});$('#ed').close();list()}catch(e){edErr(e.message)}};
 $('#go').onclick=async()=>{key=$('#key').value;try{await list();$('#gate').hidden=true;$('#panel').hidden=false}catch(e){$('#err').textContent=e.message;$('#err').hidden=false}};
 $('#key').addEventListener('keydown',e=>{if(e.key==='Enter')$('#go').click()});
 $('#new').onclick=async()=>{try{const j=await call({action:'admin-create',label:$('#label').value});$('#code').textContent=j.code;$('#res').hidden=false;$('#label').value='';list()}catch(e){alert(e.message)}};

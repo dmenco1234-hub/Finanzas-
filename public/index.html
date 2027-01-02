@@ -245,6 +245,7 @@ textarea#bk{width:100%;border:1.5px solid var(--line);background:var(--surface2)
 .hi{margin:0;font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-.02em}
 .wsub{margin:4px 0 0;color:var(--muted);font-size:15px}
 @media (min-width:900px){.t-resumen>.welcome{grid-column:1/-1;padding-bottom:4px}}
+.carry{margin:12px 0 0;font-size:13px}
 </style>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -357,6 +358,9 @@ textarea#bk{width:100%;border:1.5px solid var(--line);background:var(--surface2)
     <h3 style="margin-top:4px">Categorías</h3>
     <div id="cfg-cats"></div>
     <button id="cfg-addcat" class="primary" type="button" style="margin-top:10px">Agregar categoría</button>
+    <h3>Saldo</h3>
+    <p class="hint">Lo que te queda en una semana, mes o año se suma al siguiente. Puedes elegir empezar de cero cada período.</p>
+    <div class="seg" role="group" aria-label="Saldo entre períodos"><button type="button" data-carry="1">Arrastrar saldo</button><button type="button" data-carry="0">Empezar de cero</button></div>
     <h3>Copia de datos</h3>
     <p class="hint">Para pasar tus datos de la versión anterior: allá tocá Copiar mis datos, y acá pegá el texto en el recuadro y tocá Importar. Se suman a lo que ya tenés, sin duplicar.</p>
     <textarea id="bk" rows="4" spellcheck="false" aria-label="Copia de datos"></textarea>
@@ -412,7 +416,7 @@ const KEY='finanzas-v1';
 const $=(s,r)=>(r||document).querySelector(s);
 const main=$('#main'),sheet=$('#sheet'),cfg=$('#cfg'),catdlg=$('#catdlg'),debtdlg=$('#debtdlg');
 const now=new Date();
-let S={moves:[],budgets:{},cats:DEF.map(c=>({...c})),debts:[],subs:[]};
+let S={moves:[],budgets:{},cats:DEF.map(c=>({...c})),debts:[],subs:[],carry:true};
 let storageOk=true,per='mes',anc=new Date(now.getFullYear(),now.getMonth(),now.getDate()),tab='resumen',filter='todos',lastCat='super',lastPay='virtual',draft=null,cd=null,dd=null;
 
 const pad=n=>String(n).padStart(2,'0');
@@ -437,7 +441,8 @@ function apply(d){
     S.cats=Array.isArray(d.cats)&&d.cats.length?d.cats:DEF.map(c=>({...c}));
     S.debts=Array.isArray(d.debts)?d.debts:[];
     S.subs=Array.isArray(d.subs)?d.subs:[];
-  }else S={moves:[],budgets:{},cats:DEF.map(c=>({...c})),debts:[],subs:[]};
+    S.carry=d.carry!==false;
+  }else S={moves:[],budgets:{},cats:DEF.map(c=>({...c})),debts:[],subs:[],carry:true};
 }
 
 /* ---------- sesión y nube ---------- */
@@ -543,9 +548,9 @@ function welcome(){
   return '<section class="welcome"><p class="hi">'+g+n+'</p><p class="wsub">'+(S.moves.length?'Este es tu resumen '+pr+'.':'Bienvenido a Finanzas. Empieza anotando tu primer movimiento con el botón +.')+'</p></section>';
 }
 function renderResumen(){
-  const list=rng(),t=totals(list),lf=t.inc-t.exp;let h=welcome();
+  const list=rng(),t=totals(list),r0=range(),pr0=S.carry?totals(S.moves.filter(x=>x.date<r0.a)):null,cr=pr0?pr0.inc-pr0.exp:0,lf=t.inc-t.exp+cr;let h=welcome();
   if(!S.moves.length)h+='<section class="empty"><h2>Empezá cargando un gasto</h2><p>Anotá lo que gastás y acá aparece el gráfico por categoría.</p><button class="primary" id="empty-add">Agregar movimiento</button><button class="linkbtn" id="goimp">Importar datos de la versión anterior</button><button class="linkbtn" id="sample">Ver con datos de ejemplo</button></section>';
-  h+=`<section class="hero${lf<0?' neg':''}"><p class="lbl">${lf<0?'Te pasaste':'Te queda'}</p><p class="big">${money(Math.abs(lf))}</p><div class="split"><div><p class="lbl">Ingresos</p><p class="num">${money(t.inc)}</p></div><div><p class="lbl">Gastos</p><p class="num">${money(t.exp)}</p></div></div></section>`;
+  h+=`<section class="hero${lf<0?' neg':''}"><p class="lbl">${lf<0?'Te pasaste':'Te queda'}</p><p class="big">${money(Math.abs(lf))}</p><div class="split"><div><p class="lbl">Ingresos</p><p class="num">${money(t.inc)}</p></div><div><p class="lbl">Gastos</p><p class="num">${money(t.exp)}</p></div></div>${cr?`<p class="lbl carry">${cr>0?'Incluye '+money(cr)+' que te quedó del período anterior':'Incluye '+money(-cr)+' en contra del período anterior'}</p>`:''}</section>`;
   const ov=S.cats.filter(c=>S.budgets[c.id]>0&&spentB(c.id)>S.budgets[c.id]).length;
   if(ov)h+=`<button class="alert" data-goto="presupuestos">${ov} ${ov===1?'categoría superó':'categorías superaron'} su presupuesto</button>`;
   const en=Object.keys(t.by).map(k=>({c:catOf(k),v:t.by[k]})).sort((a,b)=>b.v-a.v);
@@ -553,9 +558,10 @@ function renderResumen(){
   en.forEach(e=>{const p=e.v/t.exp*100,l=Math.max(p-(en.length>1?.8:0),.1);sg+=`<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${e.c.color}" stroke-width="5" stroke-dasharray="${l.toFixed(3)} ${(100-l).toFixed(3)}" stroke-dashoffset="${(25-ac).toFixed(3)}"/>`;ac+=p;});
   h+=`<section class="card"><h2>Gastos por categoría</h2><div class="donutwrap"><svg class="donut" viewBox="0 0 42 42" role="img" aria-label="Gráfico de gastos por categoría"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--surface2)" stroke-width="5"/>${sg}</svg><div class="donut-c"><b>${money(t.exp)}</b><span>gastado</span></div></div>`+
     (en.length?'<ul class="leg">'+en.map(e=>{const p=e.v/t.exp*100;return `<li><i class="dot" style="background:${e.c.color}"></i><span>${esc(e.c.name)}</span><span class="pct">${p<1?'<1':Math.round(p)}%</span><span class="amt">${money(e.v)}</span></li>`;}).join('')+'</ul>':'<p class="none">Todavía no cargaste gastos en este período.</p>')+'</section>';
-  if(list.length){
-    const pr=[['efectivo','Efectivo'],['virtual','Virtual'],['sin','Sin indicar']].filter(p=>p[0]!=='sin'||t.pay.sin!==0);
-    h+='<section class="card"><h2>Saldo por medio de pago</h2><ul class="leg">'+pr.map(p=>`<li><i class="dot" style="background:var(--muted)"></i><span>${p[1]}</span><span class="pct"></span><span class="amt">${money(t.pay[p[0]])}</span></li>`).join('')+'</ul></section>';
+  if(list.length||cr){
+    const py={efectivo:t.pay.efectivo+(pr0?pr0.pay.efectivo:0),virtual:t.pay.virtual+(pr0?pr0.pay.virtual:0),sin:t.pay.sin+(pr0?pr0.pay.sin:0)};
+    const pr=[['efectivo','Efectivo'],['virtual','Virtual'],['sin','Sin indicar']].filter(p=>p[0]!=='sin'||py.sin!==0);
+    h+='<section class="card"><h2>Saldo por medio de pago</h2><ul class="leg">'+pr.map(p=>`<li><i class="dot" style="background:var(--muted)"></i><span>${p[1]}</span><span class="pct"></span><span class="amt">${money(py[p[0]])}</span></li>`).join('')+'</ul></section>';
   }
   return h+bars();
 }
@@ -805,7 +811,8 @@ $('#sb-del').onclick=()=>{
 };
 
 /* ---------- ajustes ---------- */
-function fillCfg(){const w=$('#cfg-who');if(w)w.textContent=who?'Sesión de '+who+'.':'';
+function syncCarry(){cfg.querySelectorAll('[data-carry]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.carry===(S.carry?'1':'0'))));}
+function fillCfg(){syncCarry();const w=$('#cfg-who');if(w)w.textContent=who?'Sesión de '+who+'.':'';
   $('#cfg-cats').innerHTML=S.cats.map(c=>`<button class="row" data-editcat="${c.id}"><i class="dot" style="background:${c.color}"></i><span class="tx"><span class="t">${esc(c.name)}</span></span><span class="a" aria-hidden="true">›</span></button>`).join('');
 }
 let wipeArm=false,wipeT;
@@ -813,6 +820,7 @@ $('#cfg-open').onclick=()=>{fillCfg();cfg.showModal();};
 $('#cfg-close').onclick=()=>cfg.close();
 cfg.addEventListener('click',e=>{
   if(e.target===cfg){cfg.close();return;}
+  const cb=e.target.closest('[data-carry]');if(cb){S.carry=cb.dataset.carry==='1';save();syncCarry();render();return;}
   const b=e.target.closest('[data-editcat],#cfg-addcat');if(!b)return;
   openCat(b.dataset.editcat||null,'cfg');
 });
@@ -820,7 +828,7 @@ $('#cfg-wipe').onclick=()=>{
   const b=$('#cfg-wipe');
   if(!wipeArm){wipeArm=true;b.textContent='Tocá de nuevo para borrar todo';wipeT=setTimeout(()=>{wipeArm=false;b.textContent='Borrar todos los datos';},4000);return;}
   clearTimeout(wipeT);wipeArm=false;b.textContent='Borrar todos los datos';
-  S={moves:[],budgets:{},cats:DEF.map(c=>({...c})),debts:[],subs:[]};save();cfg.close();render();toast('Datos borrados');
+  S={moves:[],budgets:{},cats:DEF.map(c=>({...c})),debts:[],subs:[],carry:true};save();cfg.close();render();toast('Datos borrados');
 };
 
 /* ---------- datos de ejemplo ---------- */
